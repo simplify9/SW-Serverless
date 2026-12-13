@@ -20,8 +20,16 @@
 name: Critical Vulnerability Check
 run-name: vuln-check-${{ github.event.pull_request.number }}
 
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on public
+# repositories by default (startup failure: "GitHub restricts `pull_request_target` on public
+# repositories by default"), so this check could not report at all. The gate only reads
+# Dependabot alerts through the API and never checks out the PR, so pull_request serves it.
+# What changes: a PR from a fork, and a Dependabot PR unless the DEPENDABOT_ALERTS_TOKEN secret
+# is also defined for Dependabot, get no secret and fail closed; and the npm PR-branch re-check
+# (pull_request_target only) is skipped, so an open critical npm alert keeps blocking until its
+# fix reaches the default branch.
 on:
-  pull_request_target:
+  pull_request:
     branches: [main, develop]
 
 # critical-vuln-gate.yml's own job requests these two scopes -- a caller can
