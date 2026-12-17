@@ -5,6 +5,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using SW.Serverless.Contract.Catalog;
 
 namespace SW.Serverless.Resident
 {
@@ -25,7 +27,7 @@ namespace SW.Serverless.Resident
             this.runtimes = runtimes;
         }
 
-        public Process Launch(AdapterSpec spec, ResidentAdapterInstance instance)
+        public async Task<Process> LaunchAsync(AdapterSpec spec, ResidentAdapterInstance instance)
         {
             var assembly = spec.EntryAssemblyPath
                            ?? throw new InvalidOperationException(
@@ -40,6 +42,8 @@ namespace SW.Serverless.Resident
             {
                 // An executable set by the caller or the package's metadata, as before runtimes:
                 // dotnet with the assembly, anything else started bare.
+                if (spec.Executable == "dotnet")
+                    await runtimes.EnsureDotnetFrameworksAsync(spec.AdapterId, assembly);
                 var arguments = spec.Executable == "dotnet" ? $"\"{assembly}\"" : "";
                 psi = new ProcessStartInfo(spec.Executable)
                 {
@@ -65,6 +69,14 @@ namespace SW.Serverless.Resident
                 var runtime = runtimes.Find(spec.Runtime)
                               ?? throw new NotSupportedException(
                                   $"Adapter '{spec.AdapterId}' needs the '{spec.Runtime}' runtime, which this host does not have.");
+
+                // Refused here, saying why, rather than started only to wait out the handshake.
+                if (runtimes.UnsupportedReason(runtime.Name) is { } unsupported)
+                    throw new NotSupportedException($"Adapter '{spec.AdapterId}' cannot run here. {unsupported}.");
+
+                if (string.Equals(runtime.Name, AdapterManifest.DotnetRuntime, StringComparison.OrdinalIgnoreCase))
+                    await runtimes.EnsureDotnetFrameworksAsync(spec.AdapterId, assembly);
+
                 psi = runtime.StartInfo(assembly, new RuntimeLaunch
                 {
                     HardMemoryLimitBytes = hard,

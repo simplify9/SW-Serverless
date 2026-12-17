@@ -67,13 +67,22 @@ namespace SW.Serverless.Runtimes
     {
         readonly Dictionary<string, IAdapterRuntime> runtimes;
         readonly ConcurrentDictionary<string, Lazy<Task<RuntimeStatus>>> detected = new(StringComparer.OrdinalIgnoreCase);
+        readonly DotnetRuntime dotnet;
+        readonly bool windows;
 
-        public AdapterRuntimes(AdapterRuntimeOptions options)
+        public AdapterRuntimes(AdapterRuntimeOptions options) : this(options, OperatingSystem.IsWindows())
+        {
+        }
+
+        /// <param name="windows">Whether this host is Windows; passed in so the refusals below can be tested anywhere.</param>
+        internal AdapterRuntimes(AdapterRuntimeOptions options, bool windows)
         {
             options ??= new AdapterRuntimeOptions();
+            this.windows = windows;
+            dotnet = new DotnetRuntime(options.DotnetExecutable);
             runtimes = new IAdapterRuntime[]
                 {
-                    new DotnetRuntime(options.DotnetExecutable),
+                    dotnet,
                     new ExecRuntime(),
                     new PythonRuntime(options.PythonExecutable),
                     new NodeRuntime(options.NodeExecutable),
@@ -93,7 +102,63 @@ namespace SW.Serverless.Runtimes
         {
             var runtime = Find(name);
             if (runtime == null) return Task.FromResult(RuntimeStatus.Missing($"this host has no launcher for '{name}'"));
+            if (UnsupportedReason(runtime.Name) is { } reason) return Task.FromResult(RuntimeStatus.Missing(reason));
             return detected.GetOrAdd(runtime.Name, _ => new Lazy<Task<RuntimeStatus>>(runtime.DetectAsync)).Value;
+        }
+
+        /// <summary>
+        /// Why adapters on <paramref name="name"/> cannot run on this host even with the runtime
+        /// installed, or null when they can.
+        /// </summary>
+        public string UnsupportedReason(string name)
+        {
+            // On Windows the resident host listens on a named pipe, and the Python and Node SDKs
+            // connect only over a Unix domain socket: the adapter would start, then never attach.
+            if (windows &&
+                (string.Equals(name, AdapterManifest.PythonRuntime, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(name, AdapterManifest.NodeRuntime, StringComparison.OrdinalIgnoreCase)))
+                return $"{(string.Equals(name, AdapterManifest.PythonRuntime, StringComparison.OrdinalIgnoreCase) ? "Python" : "Node")} " +
+                       "adapters are not supported on Windows: the host listens on a named pipe there, and the " +
+                       $"{name} adapter SDK connects only over Unix domain sockets";
+            return null;
+        }
+
+        /// <summary>
+        /// The shared frameworks <c>dotnet --list-runtimes</c> lists, read once for the life of the
+        /// process (the same run that detects .NET). Null when dotnet could not be asked.
+        /// </summary>
+        public Task<IReadOnlyList<DotnetFramework>> DotnetFrameworksAsync() => dotnet.FrameworksAsync();
+
+        /// <summary>
+        /// Throws, naming both versions, when the framework-dependent .NET adapter at
+        /// <paramref name="entryPath"/> asks for a shared framework this host doesn't have — the
+        /// check the .NET host would otherwise make after the process had started, reporting it
+        /// only on stderr. Passes when there is nothing to check: no runtimeconfig.json (or one
+        /// that can't be read), a self-contained adapter, or a dotnet that can't list its runtimes.
+        /// </summary>
+        public async Task EnsureDotnetFrameworksAsync(string adapterId, string entryPath)
+        {
+            if (string.IsNullOrWhiteSpace(entryPath)) return;
+            var configPath = DotnetFrameworks.RuntimeConfigPathFor(entryPath);
+            if (!File.Exists(configPath)) return;
+
+            IReadOnlyList<FrameworkRequirement> required;
+            try
+            {
+                required = DotnetFrameworks.ParseRuntimeConfig(await File.ReadAllTextAsync(configPath));
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException)
+            {
+                return;
+            }
+            if (required.Count == 0) return;
+
+            var installed = await DotnetFrameworksAsync();
+            if (installed == null || installed.Count == 0) return;
+
+            var mismatch = DotnetFrameworks.Mismatch(adapterId, required, installed,
+                Environment.GetEnvironmentVariable("DOTNET_ROLL_FORWARD"));
+            if (mismatch != null) throw new NotSupportedException(mismatch);
         }
 
         /// <summary>This host's platform as manifests name platforms: linux-x64, osx-arm64, win-x64…</summary>
@@ -117,7 +182,11 @@ namespace SW.Serverless.Runtimes
         }
 
         /// <summary>Runs <paramref name="executable"/> with <paramref name="arguments"/> and reads the first version in what it prints.</summary>
-        internal static async Task<RuntimeStatus> VersionOf(string executable, string arguments)
+        internal static async Task<RuntimeStatus> VersionOf(string executable, string arguments) =>
+            (await Query(executable, arguments)).Status;
+
+        /// <summary>As <see cref="VersionOf"/>, with everything it printed beside the status.</summary>
+        internal static async Task<(RuntimeStatus Status, string Output)> Query(string executable, string arguments)
         {
             try
             {
@@ -127,21 +196,21 @@ namespace SW.Serverless.Runtimes
                     RedirectStandardError = true,
                     UseShellExecute = false,
                 });
-                if (process == null) return RuntimeStatus.Missing($"'{executable}' could not be started");
+                if (process == null) return (RuntimeStatus.Missing($"'{executable}' could not be started"), null);
                 var output = await process.StandardOutput.ReadToEndAsync() + await process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(15_000))
                 {
                     try { process.Kill(true); } catch { }
-                    return RuntimeStatus.Missing($"'{executable} {arguments}' did not answer");
+                    return (RuntimeStatus.Missing($"'{executable} {arguments}' did not answer"), output);
                 }
                 var version = Regex.Match(output, @"\d+\.\d+(\.\d+)?");
-                return process.ExitCode == 0 && version.Success
+                return (process.ExitCode == 0 && version.Success
                     ? RuntimeStatus.Present(version.Value)
-                    : RuntimeStatus.Missing($"'{executable} {arguments}' answered: {output.Trim()}");
+                    : RuntimeStatus.Missing($"'{executable} {arguments}' answered: {output.Trim()}"), output);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException)
             {
-                return RuntimeStatus.Missing($"'{executable}' is not installed on this host");
+                return (RuntimeStatus.Missing($"'{executable}' is not installed on this host"), null);
             }
         }
 
@@ -159,8 +228,18 @@ namespace SW.Serverless.Runtimes
             public string Name => AdapterManifest.DotnetRuntime;
 
             // --list-runtimes, not --version: production images carry the runtime without the SDK,
-            // and there --version fails. The first line names the oldest runtime installed.
-            public Task<RuntimeStatus> DetectAsync() => VersionOf(executable, "--list-runtimes");
+            // and there --version fails. The first line names the oldest runtime installed; the
+            // whole list is kept, for checking an adapter's runtimeconfig.json against.
+            readonly Lazy<Task<(RuntimeStatus Status, string Output)>> listing =
+                new(() => Query(executable, "--list-runtimes"));
+
+            public async Task<RuntimeStatus> DetectAsync() => (await listing.Value).Status;
+
+            public async Task<IReadOnlyList<DotnetFramework>> FrameworksAsync()
+            {
+                var (status, output) = await listing.Value;
+                return status.Available ? DotnetFrameworks.ParseListRuntimes(output) : null;
+            }
 
             public ProcessStartInfo StartInfo(string entryPath, RuntimeLaunch launch)
             {
