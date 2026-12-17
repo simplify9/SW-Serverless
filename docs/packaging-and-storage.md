@@ -215,7 +215,7 @@ Each package object carries storage metadata, which older hosts read:
 | Metadata | Value |
 |---|---|
 | `EntryAssembly` | The entry file. |
-| `Hash`, `Sha256` | The hex SHA-256 of the zip. Hosts name the unpacked folder after `Hash`. |
+| `Hash`, `Sha256` | The hex SHA-256 of the zip. Hosts name the unpacked folder after `Hash`. S3 and the `filesystem` provider return their own MD5 of the content as `Hash` instead, which does the same job. |
 | `Lifecycle` | `classic` or `resident`. |
 | `Kind` | The kinds, comma separated. |
 | `Version` | The version, or empty for an unversioned upload. |
@@ -223,8 +223,9 @@ Each package object carries storage metadata, which older hosts read:
 | `Lang` | `dotnet`. |
 
 Versions and the catalog are kept beside `adapters/`, not inside it, for two reasons: older hosts
-and applications treat every key under `adapters/` as an adapter, and storage backed by a file
-system cannot hold `adapters/{id}` as a file and a folder at once.
+and applications treat every key under `adapters/` as an adapter, and the `local` development
+store cannot hold `adapters/{id}` as a file and a folder at once. (The production `filesystem`
+provider can: it keeps each object as an entry file beside a folder of the same key.)
 
 ## The catalog
 

@@ -85,7 +85,8 @@ sw-serverless publish bin/serverless/greeter-0.1.0.zip -p local -b adapters-dev 
 ```
 
 `-p local` publishes to a folder, which is handy for trying things out. For S3, Azure, Google Cloud
-or Oracle storage, see [storage providers](docs/cli.md#storage).
+or Oracle storage, or `-p filesystem` for a server that keeps its store in a folder, see
+[storage providers](docs/cli.md#storage).
 
 What `init` writes, in each language:
 

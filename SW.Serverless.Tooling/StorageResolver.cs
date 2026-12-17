@@ -40,11 +40,11 @@ namespace SW.Serverless.Installer
         /// <summary>Every environment variable read, with what it supplies. Used by the README.</summary>
         public static readonly IReadOnlyDictionary<string, string> EnvironmentVariables = new Dictionary<string, string>
         {
-            [Env.Provider] = "Storage provider (s3, as, oc, gc, local)",
+            [Env.Provider] = "Storage provider (s3, as, oc, gc, filesystem, local)",
             [Env.AccessKey] = "Access key",
             [Env.SecretKey] = "Secret access key",
             [Env.Bucket] = "Bucket (container) name",
-            [Env.ServiceUrl] = "Service URL",
+            [Env.ServiceUrl] = "Service URL; for filesystem and local, the folder the store is kept in",
             [Env.Region] = "Region",
             [Env.GcProjectId] = "Google Cloud project_id",
             [Env.GcPrivateKeyId] = "Google Cloud private_key_id",

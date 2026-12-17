@@ -119,7 +119,7 @@ public class AdapterDescriberTests
     public void Every_storage_provider_is_offered()
     {
         CollectionAssert.AreEquivalent(
-            new[] { "s3", "as", "oc", "gc", "local" },
+            new[] { "s3", "as", "oc", "gc", "filesystem", "local" },
             CloudFilesFactory.Providers.ToList());
     }
 

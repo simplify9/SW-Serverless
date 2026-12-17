@@ -14,6 +14,7 @@
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.12" />
     <PackageReference Include="SimplyWorks.CloudFiles.AS" Version="10.0.0" />
     <PackageReference Include="SimplyWorks.CloudFiles.AS.Extensions" Version="10.0.0" />
+    <PackageReference Include="SimplyWorks.CloudFiles.FileSystem.Extensions" Version="10.0.6" />
     <PackageReference Include="SimplyWorks.CloudFiles.GC.Extensions" Version="10.0.0" />
     <PackageReference Include="SimplyWorks.CloudFiles.LocalTests.Extensions" Version="10.0.0" />
     <PackageReference Include="SimplyWorks.CloudFiles.OC.Extensions" Version="10.0.0" />
