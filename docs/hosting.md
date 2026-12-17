@@ -450,7 +450,17 @@ output (`Diagnostics`).
 | `exec` | Nothing; the package is the program. It must be built for the host's platform. |
 
 The Python and Node SDKs connect over a Unix domain socket only, so Python and Node adapters run
-on Linux and macOS hosts, not Windows. .NET adapters run on all three.
+on Linux and macOS hosts, not Windows. .NET adapters run on all three. On Windows the host refuses
+to install or start a Python or Node adapter, saying so, and `AdapterRuntimes.StatusAsync` reports
+those runtimes missing with that reason.
+
+Before it starts a framework-dependent .NET adapter, the host reads the adapter's
+`<entry>.runtimeconfig.json` and checks the frameworks it asks for against what
+`dotnet --list-runtimes` lists, rolling forward as the .NET host would (`rollForward`, `Minor` by
+default; `DOTNET_ROLL_FORWARD` where set). An adapter built for a .NET this machine doesn't have
+is refused with a message naming both versions — "Adapter 'x' was built for Microsoft.NETCore.App
+8.0; this host has 10.0.4" — instead of starting and failing on the .NET host's "framework not
+found". Self-contained adapters and ones without a runtimeconfig.json are not checked.
 
 ## Security
 

@@ -98,6 +98,8 @@ namespace SW.Serverless
             if (runtimes.Find(runtimeName) == null)
                 throw new NotSupportedException(
                     $"Adapter '{installed.AdapterId}' needs the '{runtimeName}' runtime, which this host does not have.");
+            if (runtimes.UnsupportedReason(runtimeName) is { } unsupported)
+                throw new NotSupportedException($"Adapter '{installed.AdapterId}' cannot run here. {unsupported}.");
 
             // .NET adapters have always been started without asking whether dotnet is there, and
             // still are: only a version the manifest asks for is checked. Every other runtime is

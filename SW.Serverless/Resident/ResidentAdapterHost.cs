@@ -229,7 +229,7 @@ namespace SW.Serverless.Resident
 
             try
             {
-                instance.Process = launcher.Launch(spec, instance);
+                instance.Process = await launcher.LaunchAsync(spec, instance);
             }
             catch
             {

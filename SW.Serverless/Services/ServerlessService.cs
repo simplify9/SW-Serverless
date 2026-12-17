@@ -35,6 +35,7 @@ namespace SW.Serverless
         private ILogger adapterLogger;
         private readonly ICloudFilesService cloudFilesService;
         private readonly AdapterInstaller installer;
+        private readonly Runtimes.AdapterRuntimes runtimes;
         private readonly IServiceProvider serviceProvider;
         private IDisposable directoryLease;
 
@@ -61,8 +62,8 @@ namespace SW.Serverless
             this.loggerFactory = loggerFactory;
             this.cloudFilesService = cloudFilesService;
             this.serviceProvider = serviceProvider;
-            installer = new AdapterInstaller(serverlessOptions, memoryCache, cloudFilesService,
-                serviceProvider?.GetService<Runtimes.AdapterRuntimes>());
+            runtimes = serviceProvider?.GetService<Runtimes.AdapterRuntimes>() ?? SharedRuntimes.Value;
+            installer = new AdapterInstaller(serverlessOptions, memoryCache, cloudFilesService, runtimes);
 
             logger = loggerFactory.CreateLogger<ServerlessService>();
 
@@ -112,10 +113,17 @@ namespace SW.Serverless
 
         }
 
-        Task StartAsync(string adapterId, AdapterMetadata adapterMetadata, string correlationId, IDictionary<string, string> startupValues = null)
+        // For a host that registered none: one per process, so dotnet --list-runtimes runs once.
+        static readonly Lazy<Runtimes.AdapterRuntimes> SharedRuntimes = new(() => new Runtimes.AdapterRuntimes(null));
+
+        async Task StartAsync(string adapterId, AdapterMetadata adapterMetadata, string correlationId, IDictionary<string, string> startupValues = null)
         {
             if (processStarted)
                 throw new Exception("Already started.");
+
+            // A runtimeconfig.json asking for a .NET this host doesn't have is refused here, naming
+            // both versions, rather than left to the .NET host's "framework not found" on stderr.
+            await runtimes.EnsureDotnetFrameworksAsync(adapterId, adapterMetadata.LocalPath);
 
             // Copy rather than mutate. The caller's dictionary is often a long-lived entity's own
             // settings, passed straight in — so adding CorrelationId to it
@@ -175,8 +183,6 @@ namespace SW.Serverless
                 process.StandardInput.WriteLine(adapterValuesBase64);
                 process.StandardInput.Flush();
             }
-
-            return Task.CompletedTask;
         }
 
         public Task<IDictionary<string, StartupValue>> GetExpectedStartupValues()
