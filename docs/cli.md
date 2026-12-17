@@ -344,11 +344,11 @@ with `-c`, the environment variable.
 
 | Flag | Environment variable | Meaning |
 |---|---|---|
-| `-p`, `--provider` | `SWSL_PROVIDER` | `s3` (S3 or S3-compatible; the default), `as` (Azure Blob Storage), `gc` (Google Cloud Storage), `oc` (Oracle Object Storage), `local` (a folder) |
-| `-b`, `--bucketname` | `SWSL_BUCKET` | Bucket or container name |
+| `-p`, `--provider` | `SWSL_PROVIDER` | `s3` (S3 or S3-compatible; the default), `as` (Azure Blob Storage), `gc` (Google Cloud Storage), `oc` (Oracle Object Storage), `filesystem` (a folder a server reads as its store), `local` (a folder, for development) |
+| `-b`, `--bucketname` | `SWSL_BUCKET` | Bucket or container name. For `filesystem`, the folder under `-u` keys are kept in; leave it out when the server sets no bucket. |
 | `-a`, `--accesskey` | `SWSL_ACCESS_KEY` | Access key |
 | `-s`, `--secret` | `SWSL_SECRET_KEY` | Secret key |
-| `-u`, `--url` | `SWSL_SERVICE_URL` | Service URL. For `local`, the folder the store is kept in. |
+| `-u`, `--url` | `SWSL_SERVICE_URL` | Service URL. For `filesystem` and `local`, the folder the store is kept in; `filesystem` needs a full path. |
 | (config file only) | `SWSL_REGION` | Region |
 | `-c`, `--cloudfilesconfigpath` | | A JSON config file (below) |
 | `--published-by` | `SWSL_PUBLISHED_BY` | Who is publishing (then `GITHUB_ACTOR`, then the user name) |
@@ -386,6 +386,21 @@ export SWSL_PROVIDER=s3 SWSL_BUCKET=my-adapters SWSL_SERVICE_URL=https://s3.exam
 export SWSL_ACCESS_KEY=… SWSL_SECRET_KEY=…
 sw-serverless publish bin/serverless/acme.orders-1.2.0.zip
 ```
+
+`-p filesystem` publishes into the folder a server reads with the production filesystem provider
+(`AddFileSystemCloudFiles` from `SimplyWorks.CloudFiles.FileSystem.Extensions`), for a server that has
+no object store, such as Bitween running as a Windows service with `StorageProvider=FileSystem`. `-u`
+is that server's `CloudFiles:RootPath`, a full path (a local disk or a UNC share), and `-b` its
+`CloudFiles:BucketName`, if it sets one. The CLI never expires anything there; the server's own sweep
+does:
+
+```sh
+sw-serverless publish bin/serverless/acme.orders-1.2.0.zip -p filesystem -u 'D:\BitweenData'
+sw-serverless publish bin/serverless/acme.orders-1.2.0.zip -p filesystem -u '\\fileserver\bitween' -b adapters
+```
+
+Publish from a machine that can write the folder: the server itself, or one with the share mapped.
+`-p local` is a different layout and can't be read by a server using the filesystem provider.
 
 For development, `-p local` keeps the store in a folder. A host reads it with
 `AddLocalTestsCloudFiles` and the same bucket name and folder (see

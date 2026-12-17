@@ -32,6 +32,7 @@ and one storage provider, from the `SimplyWorks.CloudFiles` family:
 | Azure Blob Storage | `SimplyWorks.CloudFiles.AS.Extensions` | `AddAsCloudFiles` |
 | Google Cloud Storage | `SimplyWorks.CloudFiles.GC.Extensions` | `AddGoogleCloudFiles` |
 | Oracle Object Storage | `SimplyWorks.CloudFiles.OC.Extensions` | `AddOracleCloudFiles` |
+| A folder or share (servers with no object store) | `SimplyWorks.CloudFiles.FileSystem.Extensions` | `AddFileSystemCloudFiles` |
 | A local folder (development) | `SimplyWorks.CloudFiles.LocalTests.Extensions` | `AddLocalTestsCloudFiles` |
 
 The library targets .NET 10 and uses ASP.NET Core (it serves the gRPC endpoint adapters connect

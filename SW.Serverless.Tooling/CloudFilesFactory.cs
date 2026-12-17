@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SW.CloudFiles.AS.Extensions;
-// GC, OC, S3 and LocalTests all publish their registration extensions into this one namespace.
+// FileSystem, GC, OC, S3 and LocalTests all publish their registration extensions into this one namespace.
 using SW.CloudFiles.Extensions;
 using SW.PrimitiveTypes;
 using SW.Serverless.Installer;
@@ -23,10 +24,10 @@ namespace SW.Serverless.Tooling
     public static class CloudFilesFactory
     {
         /// <summary>Every provider name this tool accepts, for help text and error messages.</summary>
-        public static readonly IReadOnlyList<string> Providers = new[] { "s3", "as", "oc", "gc", "local" };
+        public static readonly IReadOnlyList<string> Providers = new[] { "s3", "as", "oc", "gc", "filesystem", "local" };
 
         /// <summary>
-        /// Extra providers, by name, for tests only. The filesystem provider stores a key as a file,
+        /// Extra providers, by name, for tests only. The local provider stores a key as a file,
         /// so it cannot hold <c>adapters/{id}</c> and <c>adapters/{id}/{version}</c> side by side the
         /// way every object store does; the tests register a store with object-store semantics here
         /// rather than needing a cloud account to exercise the real layout.
@@ -93,8 +94,42 @@ namespace SW.Serverless.Tooling
                     });
                     break;
 
+                case "filesystem":
+                    // A folder a server reads as its object store: Bitween's StorageProvider=FileSystem,
+                    // say, on a Windows server with no S3 or Azure. -u is the root folder, -b the
+                    // bucket folder under it when the server sets one.
+                    if (string.IsNullOrWhiteSpace(options.ServiceUrl))
+                        throw new SWException(
+                            "The filesystem provider needs the folder to publish to: give it with -u "
+                            + "(or SWSL_SERVICE_URL), the same RootPath the server reads.");
+                    if (!Path.IsPathFullyQualified(options.ServiceUrl))
+                        throw new SWException(
+                            $"The filesystem provider's folder '{options.ServiceUrl}' is relative. Give the full "
+                            + "path the server reads, such as D:\\BitweenData or \\\\server\\share\\files.");
+
+                    try
+                    {
+                        services.AddFileSystemCloudFiles(o =>
+                        {
+                            o.RootPath = options.ServiceUrl;
+                            o.BucketName = string.IsNullOrWhiteSpace(options.BucketName) ? null : options.BucketName;
+                            // Nothing here should expire files: the CLI is gone before a sweep would
+                            // run, and the server owns its store's lifecycle. The sweeper this registers
+                            // is a hosted service, and no host is ever started here, so it never runs
+                            // either way.
+                            o.DisableAutoLifecycle = true;
+                        });
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        // The provider checks its settings (a bucket name it can't use as a folder)
+                        // as it registers: a mistake on the command line, not a crash.
+                        throw new SWException(ex.Message);
+                    }
+                    break;
+
                 case "local":
-                    // The filesystem provider, for a developer running a host against a local
+                    // The LocalTests provider, for a developer running a host against a local
                     // store. Publishing to it is the same command with a different -p, rather than
                     // the hand-built zip and .meta.json it used to take.
                     services.AddLocalTestsCloudFiles(o =>

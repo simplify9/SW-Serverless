@@ -12,7 +12,7 @@ namespace SW.Serverless.Installer
     /// </summary>
     public class StorageCliOptions
     {
-        [Option('p', "provider", HelpText = "Storage provider: s3, as (Azure), oc (Oracle), gc (Google), or local (filesystem, for development).")]
+        [Option('p', "provider", HelpText = "Storage provider: s3, as (Azure), oc (Oracle), gc (Google), filesystem (a folder a server reads as its store; -u is its full path), or local (a folder, for development).")]
         public string Provider { get; set; }
 
         [Option('a', "accesskey", HelpText = "Access key for storage.")]
@@ -25,7 +25,7 @@ namespace SW.Serverless.Installer
         public string BucketName { get; set; }
 
 
-        [Option('u', "url", HelpText = "Service Url for storage.")]
+        [Option('u', "url", HelpText = "Service Url for storage. For filesystem and local, the folder the store is kept in.")]
         public string ServiceUrl { get; set; }
 
 
