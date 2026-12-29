@@ -67,6 +67,9 @@ namespace SW.Serverless.Tooling
                 }
             };
 
+            // The adapter is asked what it expects, and is given nothing to answer with but itself.
+            Runtimes.AdapterEnvironment.Minimal(process.StartInfo);
+
             var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var errors = new StringBuilder();
 

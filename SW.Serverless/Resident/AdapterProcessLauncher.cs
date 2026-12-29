@@ -84,6 +84,9 @@ namespace SW.Serverless.Resident
                 });
             }
 
+            // Last, so what was set above for this launch is kept and the host's own is not.
+            AdapterEnvironment.Apply(psi, runtimes.Options);
+
             var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
 
             // stderr stays what it is genuinely good at: pre-attach output and crash forensics.

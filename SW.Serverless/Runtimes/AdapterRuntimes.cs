@@ -22,6 +22,33 @@ namespace SW.Serverless.Runtimes
 
         /// <summary>The .NET host. "dotnet" on the PATH unless set.</summary>
         public string DotnetExecutable { get; set; } = "dotnet";
+
+        /// <summary>
+        /// Which of this process's environment variables an adapter process is started with.
+        /// <see cref="AdapterEnvironmentMode.Inherit"/>, all of them, unless set: that is how it has
+        /// always been, and an adapter may read one. <see cref="AdapterEnvironmentMode.Minimal"/>
+        /// passes only what a process needs to run (see <see cref="AdapterEnvironment"/>) and what
+        /// <see cref="EnvironmentAllow"/> adds, so a host's own settings - connection strings,
+        /// keys - are not handed to every adapter it runs.
+        /// </summary>
+        public AdapterEnvironmentMode Environment { get; set; } = AdapterEnvironmentMode.Inherit;
+
+        /// <summary>
+        /// More variables to pass under <see cref="AdapterEnvironmentMode.Minimal"/>, by name; a
+        /// name ending in * passes every variable that starts with what precedes it.
+        /// </summary>
+        public System.Collections.Generic.ICollection<string> EnvironmentAllow { get; } =
+            new System.Collections.Generic.List<string>();
+    }
+
+    /// <summary>What an adapter process inherits of its host's environment.</summary>
+    public enum AdapterEnvironmentMode
+    {
+        /// <summary>Everything the host has.</summary>
+        Inherit = 0,
+
+        /// <summary>Only what a process needs to run, and what the host names.</summary>
+        Minimal = 1,
     }
 
     /// <summary>Whether a runtime is present on this host, and which version.</summary>
@@ -74,10 +101,14 @@ namespace SW.Serverless.Runtimes
         {
         }
 
+        /// <summary>The options these runtimes were made with; never null.</summary>
+        public AdapterRuntimeOptions Options { get; }
+
         /// <param name="windows">Whether this host is Windows; passed in so the refusals below can be tested anywhere.</param>
         internal AdapterRuntimes(AdapterRuntimeOptions options, bool windows)
         {
             options ??= new AdapterRuntimeOptions();
+            Options = options;
             this.windows = windows;
             dotnet = new DotnetRuntime(options.DotnetExecutable);
             runtimes = new IAdapterRuntime[]
