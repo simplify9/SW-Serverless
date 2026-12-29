@@ -20,6 +20,7 @@ namespace SW.Serverless.Tooling
     /// its service up here. That is not ceremony: those extensions create the bucket if it is
     /// missing and set the temp1/temp7/temp30/temp365 lifecycle rules, so hand-rolling the
     /// construction would publish into a bucket that quietly never expires anything.
+    /// --keep-bucket-rules turns the rules part off, for a key that may not change the bucket.
     /// </summary>
     public static class CloudFilesFactory
     {
@@ -37,6 +38,20 @@ namespace SW.Serverless.Tooling
 
         internal static void Register(string provider, Func<ServerlessUploadOptions, ICloudFilesService> factory) =>
             registered[provider] = factory;
+
+        /// <summary>
+        /// The S3 provider's settings. With <see cref="ServerlessUploadOptions.KeepBucketRules"/> the
+        /// provider does not read or write the bucket's expiry rules as it opens: a key limited to
+        /// reading and writing objects is refused both, and the publish would end there.
+        /// </summary>
+        internal static void ConfigureS3(SW.CloudFiles.S3.S3CloudFilesOptions o, ServerlessUploadOptions options)
+        {
+            o.BucketName = options.BucketName;
+            o.AccessKeyId = options.AccessKeyId;
+            o.SecretAccessKey = options.SecretAccessKey;
+            o.ServiceUrl = options.ServiceUrl;
+            o.DisableAutoLifecycle = options.KeepBucketRules;
+        }
 
         public static ICloudFilesService Create(ServerlessUploadOptions options)
         {
@@ -77,6 +92,7 @@ namespace SW.Serverless.Tooling
                         o.UserId = options.UserId;
                         o.RSAKey = options.RSAKey;
                         o.NamespaceName = options.NamespaceName;
+                        o.DisableAutoLifecycle = options.KeepBucketRules;
                     });
                     break;
 
@@ -91,6 +107,7 @@ namespace SW.Serverless.Tooling
                         o.ClientId = options.ClientId;
                         if (!string.IsNullOrWhiteSpace(options.ClientX509CertUrl))
                             o.ClientX509CertUrl = options.ClientX509CertUrl;
+                        o.DisableAutoLifecycle = options.KeepBucketRules;
                     });
                     break;
 
@@ -142,13 +159,7 @@ namespace SW.Serverless.Tooling
                     break;
 
                 case "s3":
-                    services.AddS3CloudFiles(o =>
-                    {
-                        o.BucketName = options.BucketName;
-                        o.AccessKeyId = options.AccessKeyId;
-                        o.SecretAccessKey = options.SecretAccessKey;
-                        o.ServiceUrl = options.ServiceUrl;
-                    });
+                    services.AddS3CloudFiles(o => ConfigureS3(o, options));
                     break;
 
                 default:

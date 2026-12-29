@@ -32,10 +32,14 @@ namespace SW.Serverless.Installer
         [Option('c', "cloudfilesconfigpath", HelpText = "Json cloud files config path. Oracle Cloud needs one; Google Cloud needs one or the SWSL_GC_* environment variables.")]
         public string CloudFilesConfigPath { get; set; }
 
+        [Option("keep-bucket-rules", HelpText = "Leave the bucket's expiry rules as they are (s3, gc, oc). For an access key that may read and write objects but not change the bucket.")]
+        public bool KeepBucketRules { get; set; }
+
         public StorageFlags ToFlags() => new()
         {
             Provider = Provider, AccessKeyId = AccessKeyId, SecretAccessKey = SecretAccessKey,
             BucketName = BucketName, ServiceUrl = ServiceUrl, CloudFilesConfigPath = CloudFilesConfigPath,
+            KeepBucketRules = KeepBucketRules,
         };
     }
 
