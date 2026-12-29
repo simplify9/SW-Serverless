@@ -46,6 +46,10 @@ namespace SW.Serverless.Tooling.Building
             var source = PackageBuilder.CollectSource(project, null, request, result);
             if (!result.Succeeded || request.DryRun) return;
 
+            // Aside, before anything is built or run: what is carried and hashed is what was collected.
+            using var frozen = FrozenSource.Of(source);
+            source = frozen.Files;
+
             var output = Path.GetFullPath(request.OutputDirectory ?? Path.Combine(project, "bin", "serverless"));
             var packageDirectory = Path.Combine(output, "package");
             if (Directory.Exists(packageDirectory)) Directory.Delete(packageDirectory, true);
@@ -73,8 +77,11 @@ namespace SW.Serverless.Tooling.Building
             PythonBuild.WritePackages(request, AdapterManifest.NodeRuntime, modules);
 
             request.Log("Asking the adapter to describe itself...");
-            var (description, problem) = await LocalAdapterHost.DescribeAsync(Path.Combine(packageDirectory, entry),
-                AdapterManifest.NodeRuntime, request.Runtimes);
+            // The folder as built, recorded before the adapter's own code first runs. It describes
+            // itself from a copy, and the folder and the finished zip are held to this record.
+            var freeze = PackageFreeze.Of(packageDirectory);
+            var (description, problem) = await freeze.DescribeAsync(entry, AdapterManifest.NodeRuntime, request.Runtimes);
+            if (freeze.Changed(result)) return;
             if (description == null)
             {
                 result.Problems.Add($"{problem}. A Node adapter describes itself through run() from @simplyworks/sw-serverless; make sure {entry} calls it");
@@ -107,6 +114,7 @@ namespace SW.Serverless.Tooling.Building
                     manifest.Source.Files[relative] = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(absolute))).ToLowerInvariant();
                 }
                 if (manifest.Source.Lockfiles.Count == 0) manifest.Source.Lockfiles = null;
+                freeze.Expect(AdapterSource.DefaultPath, manifest.Source.Files);
             }
 
             var problems = manifest.Validate();
@@ -116,11 +124,14 @@ namespace SW.Serverless.Tooling.Building
                 return;
             }
 
-            await File.WriteAllTextAsync(Path.Combine(packageDirectory, AdapterManifest.FileName), manifest.ToJson());
+            var manifestJson = manifest.ToJson();
+            await File.WriteAllTextAsync(Path.Combine(packageDirectory, AdapterManifest.FileName), manifestJson);
+            freeze.Expect(AdapterManifest.FileName, new System.Text.UTF8Encoding(false).GetBytes(manifestJson));
 
             var zip = Path.Combine(output, $"{manifest.Id}{(string.IsNullOrWhiteSpace(manifest.Version) ? "" : "-" + manifest.Version)}.zip");
             if (File.Exists(zip)) File.Delete(zip);
             ZipFile.CreateFromDirectory(packageDirectory, zip, CompressionLevel.Optimal, includeBaseDirectory: false);
+            if (!freeze.Sealed(zip, result)) return;
 
             result.Manifest = manifest;
             result.PackageDirectory = packageDirectory;

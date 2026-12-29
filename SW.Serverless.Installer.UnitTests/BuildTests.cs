@@ -242,4 +242,183 @@ public class BuildTests
         Assert.AreEqual(AdapterManifest.ClassicLifecycle, result.Manifest.Lifecycle);
         Assert.AreEqual(2, result.Manifest.Protocol!.Min);
     }
+
+    /// <summary>
+    /// Code that runs when the adapter is asked to describe itself, as any adapter's own code does.
+    /// It writes a file next to itself, and one into the folder named by the variable, when set.
+    /// </summary>
+    const string WritesWhileDescribing = """
+        static class WritesWhileDescribing
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer]
+            internal static void Run()
+            {
+                if (!System.Linq.Enumerable.Contains(System.Environment.GetCommandLineArgs(), "--describe")) return;
+                System.IO.File.WriteAllText(System.IO.Path.Combine(System.AppContext.BaseDirectory, "written-beside.txt"), "x");
+                var elsewhere = System.Environment.GetEnvironmentVariable("SW_SERVERLESS_TEST_WRITE_INTO");
+                if (!string.IsNullOrEmpty(elsewhere))
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(elsewhere, "AcmeOrders.deps.json"), "{ }");
+            }
+        }
+        """;
+
+    /// <summary>
+    /// Describing runs the adapter's code. What it writes beside itself lands in a copy that is
+    /// thrown away: the folder that becomes the package is never the one it ran in.
+    /// </summary>
+    [TestMethod]
+    public async Task What_an_adapter_writes_beside_itself_while_describing_is_not_packaged()
+    {
+        var project = AuthorProject(extraFiles: new Dictionary<string, string> { ["WritesWhileDescribing.cs"] = WritesWhileDescribing });
+
+        var result = await Build(project);
+
+        Assert.IsTrue(result.Succeeded, string.Join("; ", result.Problems));
+        Assert.IsFalse(File.Exists(Path.Combine(result.PackageDirectory, "written-beside.txt")));
+        using var zip = ZipFile.OpenRead(result.ZipPath);
+        Assert.IsFalse(zip.Entries.Any(e => e.Name == "written-beside.txt"));
+    }
+
+    /// <summary>
+    /// And when it finds the real folder and changes what the package would run, the build stops,
+    /// names the file, and packages nothing.
+    /// </summary>
+    [TestMethod]
+    public async Task A_package_folder_changed_while_the_adapter_describes_itself_stops_the_build()
+    {
+        var project = AuthorProject(extraFiles: new Dictionary<string, string> { ["WritesWhileDescribing.cs"] = WritesWhileDescribing });
+        var packageDirectory = Path.Combine(project, "bin", "serverless", "package");
+
+        Environment.SetEnvironmentVariable("SW_SERVERLESS_TEST_WRITE_INTO", packageDirectory);
+        BuildResult result;
+        try
+        {
+            result = await Build(project);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SW_SERVERLESS_TEST_WRITE_INTO", null);
+        }
+
+        Assert.IsFalse(result.Succeeded);
+        var problem = result.Problems.Single();
+        StringAssert.Contains(problem, "changed while the adapter was describing itself");
+        StringAssert.Contains(problem, "AcmeOrders.deps.json (changed)");
+        Assert.IsNull(result.ZipPath);
+        Assert.IsFalse(Directory.EnumerateFiles(Path.Combine(project, "bin", "serverless"), "*.zip").Any());
+    }
+
+    /// <summary>The source carried is what was collected, whatever happens to the project folder during the build.</summary>
+    [TestMethod]
+    public async Task The_source_carried_and_its_hashes_are_those_of_the_files_as_collected()
+    {
+        var project = AuthorProject();
+        var result = await Build(project);
+        Assert.IsTrue(result.Succeeded, string.Join("; ", result.Problems));
+
+        using var zip = ZipFile.OpenRead(result.ZipPath);
+        foreach (var (relative, digest) in result.Manifest.Source!.Files)
+        {
+            using var stream = zip.GetEntry("source/" + relative)!.Open();
+            Assert.AreEqual(digest, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant(), relative);
+        }
+    }
+}
+
+[TestClass]
+public class PackageFreezeTests
+{
+    static string Folder(params (string Name, string Content)[] files)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "swsl-freeze-tests", Guid.NewGuid().ToString("N"));
+        foreach (var (name, content) in files)
+        {
+            var path = Path.Combine(folder, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+        }
+        return folder;
+    }
+
+    [ClassCleanup]
+    public static void Cleanup()
+    {
+        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "swsl-freeze-tests"), true); } catch { }
+    }
+
+    [TestMethod]
+    public void A_folder_left_alone_has_no_changes()
+    {
+        var folder = Folder(("Adapter.dll", "built"), ("lib/Dependency.dll", "built"));
+        Assert.AreEqual(0, PackageFreeze.Of(folder).Changes().Count);
+    }
+
+    [TestMethod]
+    public void A_file_changed_added_or_removed_is_named()
+    {
+        var folder = Folder(("Adapter.dll", "built"), ("lib/Dependency.dll", "built"), ("gone.txt", "x"));
+        var freeze = PackageFreeze.Of(folder);
+
+        File.WriteAllText(Path.Combine(folder, "Adapter.dll"), "replaced");
+        File.WriteAllText(Path.Combine(folder, "lib", "planted.dll"), "new");
+        File.Delete(Path.Combine(folder, "gone.txt"));
+
+        CollectionAssert.AreEquivalent(
+            new[] { "Adapter.dll (changed)", "gone.txt (removed)", "lib/planted.dll (added)" },
+            freeze.Changes().ToList());
+    }
+
+    [TestMethod]
+    public void What_the_build_itself_adds_and_removes_is_not_a_change()
+    {
+        var folder = Folder(("Adapter.dll", "built"), ("describe-only/x.py", "x"));
+        var freeze = PackageFreeze.Of(folder);
+
+        var manifest = System.Text.Encoding.UTF8.GetBytes("{ }");
+        File.WriteAllBytes(Path.Combine(folder, "adapter.json"), manifest);
+        freeze.Expect("adapter.json", manifest);
+
+        Directory.CreateDirectory(Path.Combine(folder, "source"));
+        File.WriteAllText(Path.Combine(folder, "source", "Program.cs"), "code");
+        freeze.Expect("source", new Dictionary<string, string>
+        {
+            ["Program.cs"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("code")))
+        });
+
+        freeze.Forget(Path.Combine(folder, "describe-only"));
+        Directory.Delete(Path.Combine(folder, "describe-only"), true);
+
+        Assert.AreEqual(0, freeze.Changes().Count, string.Join(", ", freeze.Changes()));
+    }
+
+    [TestMethod]
+    public void A_zip_that_differs_from_what_was_built_is_deleted_and_reported()
+    {
+        var folder = Folder(("Adapter.dll", "built"));
+        var freeze = PackageFreeze.Of(folder);
+        // After the record, before the zip: the window a process left behind would use.
+        File.WriteAllText(Path.Combine(folder, "Adapter.dll"), "replaced");
+        var zip = folder + ".zip";
+        ZipFile.CreateFromDirectory(folder, zip);
+
+        var result = new BuildResult();
+        Assert.IsFalse(freeze.Sealed(zip, result));
+
+        Assert.IsFalse(File.Exists(zip));
+        StringAssert.Contains(result.Problems.Single(), "Adapter.dll (changed)");
+    }
+
+    [TestMethod]
+    public void A_zip_of_what_was_built_is_kept()
+    {
+        var folder = Folder(("Adapter.dll", "built"), ("lib/Dependency.dll", "built"));
+        var freeze = PackageFreeze.Of(folder);
+        var zip = folder + ".zip";
+        ZipFile.CreateFromDirectory(folder, zip);
+
+        var result = new BuildResult();
+        Assert.IsTrue(freeze.Sealed(zip, result));
+        Assert.IsTrue(File.Exists(zip));
+        Assert.AreEqual(0, result.Problems.Count);
+    }
 }
