@@ -53,6 +53,30 @@ public class CliCommandTests
         }
     }
 
+    /// <summary>
+    /// A command's name is the command, whatever is in the folder. A file called like one used to
+    /// take its place and be built as a project, with the command's credentials in its environment.
+    /// </summary>
+    [TestMethod]
+    public async Task A_file_named_like_a_command_does_not_take_its_place()
+    {
+        var work = WorkFolder();
+        File.WriteAllText(Path.Combine(work, "init"), "<Project />");
+        var before = Directory.GetCurrentDirectory();
+        Directory.SetCurrentDirectory(work);
+        try
+        {
+            var (exit, output) = await Cli("init", "AcmeOrders", "--dir", Path.Combine(work, "made"));
+
+            Assert.AreEqual(Program.Success, exit, output);
+            Assert.IsTrue(File.Exists(Path.Combine(work, "made", "AcmeOrders", "AcmeOrders.csproj")), output);
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(before);
+        }
+    }
+
     [TestMethod]
     public async Task Init_makes_a_project_and_refuses_what_it_can_t_make()
     {

@@ -106,8 +106,9 @@ instead, and its next `publish` or `promote` creates the entry from them.
 - The original form, `sw-serverless [options] <project.csproj> <adapter-id>`, works as it always
   has. Without `-v` it makes the same unversioned upload to `adapters/{id}`.
 - Command words (`init`, `build`, `publish`, ...) are recognised only as the first argument, and
-  only when no file of that name exists, so a project file that happens to be named like a command
-  is still published.
+  always are: a file of the same name in the folder doesn't change what the command does. A project
+  file that happens to be named like a command is published by giving it as a path, `./publish`.
+  (Until 10.2.8 such a file took the command's place.)
 
 ## Requiring a newer host or application
 

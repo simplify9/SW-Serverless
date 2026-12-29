@@ -41,9 +41,12 @@ namespace SW.Serverless.Installer
             });
 
             // A command is recognised before the publish parser sees anything, so every existing
-            // "sw-serverless <project> <id>" line parses exactly as before. A project file that happens
-            // to be called "promote" is still a project.
-            if (args.Length > 0 && Commands.Contains(args[0]) && !File.Exists(args[0]))
+            // "sw-serverless <project> <id>" line parses exactly as before. A command's name is the
+            // command whatever is in the folder: a file called "publish" there once turned
+            // "sw-serverless publish x.zip" into a build of that file, with the publish credentials
+            // in its environment. A project file that really is named like a command is given as a
+            // path, "./promote".
+            if (args.Length > 0 && Commands.Contains(args[0]))
             {
                 var rest = args[1..];
                 return args[0] switch
