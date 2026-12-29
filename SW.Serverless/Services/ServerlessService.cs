@@ -213,6 +213,11 @@ namespace SW.Serverless
             if (grpc != null)
                 return await grpc.InvokeAsync<TResult>(command, input, commandTimeout);
 
+            // Before anything is set up for the call, so a refused one leaves nothing behind.
+            var inputString = ClassicLine.Argument(input);
+            if (ClassicLine.Breaks(command))
+                throw new ArgumentException("Invalid name.", nameof(command));
+
             if (!processStarted || process.HasExited || timedOut)
                 throw new Exception("Process not started or terminated.");
 
@@ -225,16 +230,6 @@ namespace SW.Serverless
                 state: null,
                 dueTime: TimeSpan.FromSeconds(commandTimeout),
                 period: Timeout.InfiniteTimeSpan);
-
-            string inputString;
-
-            if (input == null)
-                inputString = Constants.NullIdentifier;
-            else if (input.GetType() == typeof(string) || input.GetType().IsPrimitive)
-                inputString = input.ToString();
-            else
-                inputString = JsonConvert.SerializeObject(input);
-
 
             await process.StandardInput.WriteLineAsync($"{Constants.Delimiter}{command}{Constants.Delimiter}{inputString}{Constants.Delimiter}".Replace("\n", Constants.NewLineIdentifier));
 
@@ -328,15 +323,18 @@ namespace SW.Serverless
                     return;
                 }
 
-                var outputSegments = args.Data.Split(Constants.Delimiter);
-
-                if (outputSegments.Length != 3 && taskCompletionSource != null)
+                // An answer is one line, the result between two delimiters. Whatever is between the
+                // first and the last is the result, so one that holds the delimiter itself - a
+                // document that happens to contain it - is read whole rather than refused, which
+                // failed a call the adapter had completed.
+                if (!ClassicLine.TryReadAnswer(args.Data, out var output))
                 {
-                    trySetTrySetExceptionMethod.Invoke(taskCompletionSource, new object[] { new Exception("Wrong data format.") });
+                    if (taskCompletionSource != null)
+                        trySetTrySetExceptionMethod.Invoke(taskCompletionSource, new object[] { new Exception("Wrong data format.") });
                     return;
                 }
 
-                var outputDenormalized = outputSegments[1].Replace(Constants.NewLineIdentifier, "\n");
+                var outputDenormalized = output.Replace(Constants.NewLineIdentifier, "\n");
 
                 var returnType = taskCompletionSource.GetType().GetGenericArguments()[0];
                 object resultTyped;

@@ -94,6 +94,43 @@ namespace SW.Serverless.UnitTests
             Assert.AreEqual("name1", result.Name);
         }
 
+        /// <summary>
+        /// The adapter reads one command per line. A carriage return in a text argument ended the
+        /// line, and what followed was run as a command of its own; the delimiter made the line
+        /// unreadable. Neither is sent, and the adapter goes on answering the calls that are.
+        /// </summary>
+        [TestMethod]
+        async public Task A_text_argument_that_would_split_the_line_is_refused_and_nothing_is_sent()
+        {
+            var serverless = server.Host.Services.GetService<IServerlessService>();
+
+            await serverless.StartAsync("unittests.adapter.5", null);
+
+            await Assert.ThrowsExceptionAsync<System.ArgumentException>(() =>
+                serverless.InvokeAsync<string>("TestString", "report.csv\r#!#TestException#!#x"));
+            await Assert.ThrowsExceptionAsync<System.ArgumentException>(() =>
+                serverless.InvokeAsync<string>("TestString", "one\r\ntwo"));
+            await Assert.ThrowsExceptionAsync<System.ArgumentException>(() =>
+                serverless.InvokeAsync<string>("TestString", "a#!#b"));
+
+            Assert.AreEqual("still here", await serverless.InvokeAsync<string>("TestString", "still here"));
+        }
+
+        /// <summary>In an object the same characters are data: they arrive as written, and come back as written.</summary>
+        [TestMethod]
+        async public Task An_object_holding_the_delimiter_and_line_breaks_arrives_and_returns_as_written()
+        {
+            var serverless = server.Host.Services.GetService<IServerlessService>();
+
+            await serverless.StartAsync("unittests.adapter.5", null);
+
+            // No carriage return here: the adapter drops those from what it answers, so one can't be read back.
+            const string name = "a#!#b#!#!#c\nsecond line";
+            var result = await serverless.InvokeAsync<RemoteBlob>("TestObject", new RemoteBlob { Name = name, Location = "loc" });
+
+            Assert.AreEqual(name, result.Name);
+        }
+
         [TestMethod]
         async public Task TestNull()
         {
