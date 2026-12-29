@@ -127,6 +127,44 @@ public class UploadOptionsResolverTests
     }
 
     [TestMethod]
+    public void The_bucket_rules_are_set_unless_asked_to_keep_them()
+    {
+        Assert.IsFalse(UploadOptionsResolver.Resolve(Cli(), null, Env(new())).KeepBucketRules);
+        Assert.IsFalse(UploadOptionsResolver.Resolve(Cli(), null, Env(new() { ["SWSL_KEEP_BUCKET_RULES"] = "false" })).KeepBucketRules);
+        Assert.IsFalse(UploadOptionsResolver.Resolve(Cli(), "{\"CloudFiles\":{\"BucketName\":\"b\"}}", Env(new())).KeepBucketRules);
+    }
+
+    [TestMethod]
+    public void Keeping_the_bucket_rules_can_come_from_the_flag_the_config_file_or_the_environment()
+    {
+        Assert.IsTrue(UploadOptionsResolver.Resolve(Cli(o => o.KeepBucketRules = true), null, Env(new())).KeepBucketRules);
+        Assert.IsTrue(UploadOptionsResolver.Resolve(Cli(), "{\"CloudFiles\":{\"KeepBucketRules\":true}}", Env(new())).KeepBucketRules);
+        foreach (var on in new[] { "true", "TRUE", "1", "yes" })
+            Assert.IsTrue(UploadOptionsResolver.Resolve(Cli(), null, Env(new() { ["SWSL_KEEP_BUCKET_RULES"] = on })).KeepBucketRules, on);
+    }
+
+    [TestMethod]
+    public void The_s3_provider_leaves_the_bucket_rules_alone_only_when_asked()
+    {
+        var options = new ServerlessUploadOptions
+        {
+            BucketName = "adapters", AccessKeyId = "key", SecretAccessKey = "secret", ServiceUrl = "https://s3.example",
+        };
+
+        var s3 = new SW.CloudFiles.S3.S3CloudFilesOptions();
+        SW.Serverless.Tooling.CloudFilesFactory.ConfigureS3(s3, options);
+        Assert.IsFalse(s3.DisableAutoLifecycle);
+        Assert.AreEqual("adapters", s3.BucketName);
+        Assert.AreEqual("key", s3.AccessKeyId);
+        Assert.AreEqual("secret", s3.SecretAccessKey);
+        Assert.AreEqual("https://s3.example", s3.ServiceUrl);
+
+        options.KeepBucketRules = true;
+        SW.Serverless.Tooling.CloudFilesFactory.ConfigureS3(s3, options);
+        Assert.IsTrue(s3.DisableAutoLifecycle);
+    }
+
+    [TestMethod]
     public void Credentials_fall_back_to_environment_variables()
     {
         var resolved = UploadOptionsResolver.Resolve(Cli(), null, Env(new()

@@ -13,6 +13,13 @@ namespace SW.Serverless.Installer
 
         public string ServiceUrl { get; set; }
 
+        /// <summary>
+        /// Leave the bucket's expiry (lifecycle) rules as they are. Opening an S3, Google or Oracle
+        /// store otherwise reads those rules and adds the temp1/temp7/temp30/temp365 ones, which a
+        /// key that may only read and write objects is refused.
+        /// </summary>
+        public bool KeepBucketRules { get; set; }
+
 
         public string RSAKey { get; set; }
 

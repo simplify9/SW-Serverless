@@ -350,6 +350,7 @@ with `-c`, the environment variable.
 | `-s`, `--secret` | `SWSL_SECRET_KEY` | Secret key |
 | `-u`, `--url` | `SWSL_SERVICE_URL` | Service URL. For `filesystem` and `local`, the folder the store is kept in; `filesystem` needs a full path. |
 | (config file only) | `SWSL_REGION` | Region |
+| `--keep-bucket-rules` | `SWSL_KEEP_BUCKET_RULES` (`true`) | Leave the bucket's expiry rules as they are (`s3`, `gc`, `oc`); see below |
 | `-c`, `--cloudfilesconfigpath` | | A JSON config file (below) |
 | `--published-by` | `SWSL_PUBLISHED_BY` | Who is publishing (then `GITHUB_ACTOR`, then the user name) |
 
@@ -375,8 +376,14 @@ The config file holds the same settings under `CloudFiles`:
 }
 ```
 
-Its other keys are `AccessKeyId`, `SecretAccessKey`, `ServiceUrl`, `Region`, `TenantId`, `UserId`,
-`FingerPrint`, `RSAKey`, `NamespaceName` and `ClientX509CertUrl`.
+Its other keys are `AccessKeyId`, `SecretAccessKey`, `ServiceUrl`, `Region`, `KeepBucketRules`, `TenantId`,
+`UserId`, `FingerPrint`, `RSAKey`, `NamespaceName` and `ClientX509CertUrl`.
+
+Opening an `s3`, `gc` or `oc` store reads the bucket's expiry (lifecycle) rules and adds the ones for
+`temp1/`, `temp7/`, `temp30/` and `temp365/` if they are missing. A key that may only read and write
+objects in one bucket is refused that, and every command stops with "Access Denied" before it reads a
+file. Give such a key `--keep-bucket-rules`: the rules are left as they are, so set them once with a
+key that may (any command run without the flag does). The bucket must already exist.
 
 In CI, keep keys in secrets and pass them as environment variables rather than flags, which end up
 in shell history and process listings:

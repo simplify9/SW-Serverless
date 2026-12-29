@@ -14,6 +14,9 @@ namespace SW.Serverless.Installer
         public string BucketName { get; set; }
         public string ServiceUrl { get; set; }
 
+        /// <summary>--keep-bucket-rules: leave the bucket's expiry rules as they are.</summary>
+        public bool KeepBucketRules { get; set; }
+
         /// <summary>A JSON file with a "CloudFiles" section; Oracle Cloud needs one, Google Cloud one or the SWSL_GC_* variables.</summary>
         public string CloudFilesConfigPath { get; set; }
 
@@ -46,6 +49,7 @@ namespace SW.Serverless.Installer
             [Env.Bucket] = "Bucket (container) name",
             [Env.ServiceUrl] = "Service URL; for filesystem and local, the folder the store is kept in",
             [Env.Region] = "Region",
+            [Env.KeepBucketRules] = "true to leave the bucket's expiry rules as they are (s3, gc, oc)",
             [Env.GcProjectId] = "Google Cloud project_id",
             [Env.GcPrivateKeyId] = "Google Cloud private_key_id",
             [Env.GcPrivateKey] = "Google Cloud private_key (PEM; literal \\n is accepted for line breaks)",
@@ -63,6 +67,7 @@ namespace SW.Serverless.Installer
             public const string Bucket = "SWSL_BUCKET";
             public const string ServiceUrl = "SWSL_SERVICE_URL";
             public const string Region = "SWSL_REGION";
+            public const string KeepBucketRules = "SWSL_KEEP_BUCKET_RULES";
             public const string GcProjectId = "SWSL_GC_PROJECT_ID";
             public const string GcPrivateKeyId = "SWSL_GC_PRIVATE_KEY_ID";
             public const string GcPrivateKey = "SWSL_GC_PRIVATE_KEY";
@@ -103,6 +108,9 @@ namespace SW.Serverless.Installer
                 BucketName = Pick(options.BucketName, file?.BucketName, Env.Bucket),
                 ServiceUrl = Pick(options.ServiceUrl, file?.ServiceUrl, Env.ServiceUrl),
                 Region = Pick(null, file?.Region, Env.Region),
+                // A switch, so any source that turns it on does: there is no way to say "off" on a flag.
+                KeepBucketRules = options.KeepBucketRules || file?.KeepBucketRules == true
+                                  || IsOn(environment(Env.KeepBucketRules)),
 
                 // Oracle: config file only, as before.
                 FingerPrint = file?.FingerPrint,
@@ -131,6 +139,10 @@ namespace SW.Serverless.Installer
             environment ??= Environment.GetEnvironmentVariable;
             return FirstSet(flag, environment(Env.PublishedBy), environment(Env.GitHubActor), Environment.UserName);
         }
+
+        private static bool IsOn(string value) =>
+            value != null && (value.Trim() == "1" || value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)
+                              || value.Trim().Equals("yes", StringComparison.OrdinalIgnoreCase));
 
         private static string FirstSet(params string[] values)
         {
