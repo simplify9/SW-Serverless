@@ -49,13 +49,13 @@ namespace SW.Serverless
         public async Task<InstalledAdapter> InstallAsync(string adapterId)
         {
             var metadata = await GetMetadataAsync(adapterId);
-            var directory = Path.GetFullPath(Path.Combine(options.AdapterLocalPath, DirectoryNameOf(metadata.Hash)));
+            var directory = metadata.Directory;
 
             await extractionGate.WaitAsync();
             try
             {
                 if (!Directory.Exists(directory))
-                    await ExtractAsync(adapterId, metadata.RemoteKey, directory);
+                    await ExtractAsync(adapterId, metadata.RemoteKey, directory, metadata.Sha256);
             }
             finally
             {
@@ -151,7 +151,11 @@ namespace SW.Serverless
         /// temporary directory behind rather than a half-filled one that "exists, so installed" would
         /// trust forever, and a second host process sharing the path sees either nothing or all of it.
         /// </summary>
-        async Task ExtractAsync(string adapterId, string remoteKey, string directory)
+        /// <param name="expectedSha256">
+        /// The digest the package's metadata records, or null for a package published without one.
+        /// What was downloaded is unpacked only if it is that package.
+        /// </param>
+        async Task ExtractAsync(string adapterId, string remoteKey, string directory, string expectedSha256 = null)
         {
             // ZipArchive needs a SEEKABLE stream to read the central directory. The
             // cloud-storage read stream is not seekable, so handing it directly to
@@ -172,6 +176,20 @@ namespace SW.Serverless
                            FileAccess.Write, FileShare.None))
                 {
                     await remoteStream.CopyToAsync(tempFileStream);
+                }
+
+                // Before a single entry is read. The metadata was read a moment ago and the bytes
+                // now: they are two objects' worth of trust, and only the digest ties the package
+                // that was described, checked and approved to the one about to be unpacked and run.
+                if (expectedSha256 != null)
+                {
+                    string actual;
+                    using (var downloaded = File.OpenRead(tempZipPath))
+                        actual = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(downloaded));
+                    if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException(
+                            $"Adapter '{adapterId}' package at '{remoteKey}' is not the one its metadata describes: " +
+                            $"Sha256 {Short(expectedSha256)} is recorded, {Short(actual)} was downloaded. Nothing was installed.");
                 }
 
                 Directory.CreateDirectory(staging);
@@ -266,6 +284,12 @@ namespace SW.Serverless
             var full = Path.GetFullPath(Path.Combine(fullRoot, relative));
             return full.StartsWith(fullRoot, StringComparison.Ordinal) ? full : null;
         }
+
+        static string Short(string digest) => digest.Length > 12 ? digest[..12].ToLowerInvariant() + "…" : digest;
+
+        /// <summary>Whether <paramref name="value"/> is a SHA-256 digest written as 64 hex digits.</summary>
+        internal static bool IsSha256(string value) =>
+            value is { Length: 64 } && System.Linq.Enumerable.All(value, char.IsAsciiHexDigit);
 
         /// <summary>
         /// The extraction directory's name for a package <paramref name="hash"/>. The hash comes from
@@ -374,16 +398,29 @@ namespace SW.Serverless
                 throw new InvalidOperationException(
                     $"Adapter '{adapterId}' metadata at '{remotePath}' is missing 'Hash'.");
 
+            // The digest of the zip, recorded by the publisher (10.1.0 and later). A package without
+            // one is installed as it always was; one that has it is held to it. A value that isn't a
+            // digest is refused rather than read as "none": it would otherwise be the way to turn
+            // the check off.
+            metadata.TryGetValue("Sha256", out var sha256);
+            sha256 = string.IsNullOrWhiteSpace(sha256) ? null : sha256.Trim().ToLowerInvariant();
+            if (sha256 != null && !IsSha256(sha256))
+                throw new InvalidOperationException(
+                    $"Adapter '{adapterId}' metadata at '{remotePath}' has a 'Sha256' that is not a SHA-256 digest.");
+
             var installed = new InstalledAdapter
             {
                 AdapterId = adapterId,
                 RemoteKey = remotePath,
                 EntryAssembly = entryAssembly,
                 Hash = hash,
+                Sha256 = sha256,
                 AdapterValues = metadata
             };
-            // The entry assembly is a path inside the package, never one out of it.
-            installed.Directory = Path.GetFullPath(Path.Combine(options.AdapterLocalPath, DirectoryNameOf(installed.Hash)));
+            // Named after the digest where there is one, so the folder is the content it was
+            // checked against: 'Hash' is whatever the store or the uploader says, and naming the
+            // folder after it let a package claim one that was already unpacked from another.
+            installed.Directory = Path.GetFullPath(Path.Combine(options.AdapterLocalPath, DirectoryNameOf(sha256 ?? installed.Hash)));
             installed.LocalPath = ContainedPath(installed.Directory, installed.EntryAssembly.Replace("\\", "/"))
                                   ?? throw new InvalidOperationException(
                                       $"Adapter '{adapterId}' metadata at '{remotePath}' has an 'EntryAssembly' outside its package.");
@@ -450,6 +487,9 @@ namespace SW.Serverless
         /// <summary>The storage key the package was read from.</summary>
         public string RemoteKey { get; set; }
         public string Hash { get; set; }
+
+        /// <summary>The digest of the zip its metadata records, lowercase hex; null for a package published without one.</summary>
+        public string Sha256 { get; set; }
         public string EntryAssembly { get; set; }
         public string LocalPath { get; set; }
 

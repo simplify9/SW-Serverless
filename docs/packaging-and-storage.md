@@ -215,7 +215,8 @@ Each package object carries storage metadata, which older hosts read:
 | Metadata | Value |
 |---|---|
 | `EntryAssembly` | The entry file. |
-| `Hash`, `Sha256` | The hex SHA-256 of the zip. Hosts name the unpacked folder after `Hash`. S3 and the `filesystem` provider return their own MD5 of the content as `Hash` instead, which does the same job. |
+| `Sha256` | The hex SHA-256 of the zip. A host checks what it downloads against it before unpacking, refuses a package that differs, and names the unpacked folder after it. |
+| `Hash` | The same digest. S3 and the `filesystem` provider return their own MD5 of the content as `Hash` instead. Names the unpacked folder for a package with no `Sha256` (published before 10.1.0, or by another tool), which is installed unchecked as before. |
 | `Lifecycle` | `classic` or `resident`. |
 | `Kind` | The kinds, comma separated. |
 | `Version` | The version, or empty for an unversioned upload. |
