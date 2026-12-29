@@ -78,7 +78,7 @@ namespace SW.Serverless.UnitTests
         }
 
         static async Task Publish(string adapterId, IDictionary<string, string> entries,
-            string hash, string entryAssembly = "Adapter.dll", string key = null)
+            string hash, string entryAssembly = "Adapter.dll", string key = null, string sha256 = null)
         {
             using var buffer = new MemoryStream();
             using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
@@ -94,8 +94,85 @@ namespace SW.Serverless.UnitTests
             {
                 Key = key ?? $"adapters/{adapterId}",
                 ContentType = "application/zip",
-                Metadata = new Dictionary<string, string> { ["EntryAssembly"] = entryAssembly, ["Hash"] = hash }
+                Metadata = sha256 == null
+                    ? new Dictionary<string, string> { ["EntryAssembly"] = entryAssembly, ["Hash"] = hash }
+                    : new Dictionary<string, string> { ["EntryAssembly"] = entryAssembly, ["Hash"] = hash, ["Sha256"] = sha256 }
             });
+        }
+
+        /// <summary>The digest of what is stored under <paramref name="key"/>, as a publisher records it.</summary>
+        static async Task<string> StoredSha256(string key)
+        {
+            using var stream = await cloudFiles.OpenReadAsync(key);
+            return Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream)).ToLowerInvariant();
+        }
+
+        static readonly Dictionary<string, string> Good = new() { ["Adapter.dll"] = "the published one" };
+        static readonly Dictionary<string, string> Swapped = new() { ["Adapter.dll"] = "something else" };
+
+        [TestMethod]
+        public async Task A_package_that_is_what_its_metadata_records_installs_into_a_folder_named_after_its_digest()
+        {
+            await Publish("digest-ok", Good, hash: "etag-ok");
+            var sha256 = await StoredSha256("adapters/digest-ok");
+            await Publish("digest-ok", Good, hash: "etag-ok", sha256: sha256.ToUpperInvariant());
+
+            var installed = await Installer().InstallAsync("digest-ok");
+
+            Assert.AreEqual(sha256, installed.Sha256);
+            Assert.AreEqual(sha256, Path.GetFileName(installed.Directory));
+            Assert.AreEqual("the published one", File.ReadAllText(installed.LocalPath));
+        }
+
+        [TestMethod]
+        public async Task A_package_that_differs_from_the_digest_its_metadata_records_is_refused_and_nothing_is_unpacked()
+        {
+            // Content no other test publishes: a folder is named after its digest, so the same
+            // bytes published elsewhere would already be unpacked, and rightly used as they are.
+            await Publish("digest-swapped", new Dictionary<string, string> { ["Adapter.dll"] = "only ever described, never stored at the end" }, hash: "etag-1");
+            var sha256 = await StoredSha256("adapters/digest-swapped");
+            // The content changes; the metadata still describes the first.
+            await Publish("digest-swapped", Swapped, hash: "etag-2", sha256: sha256);
+
+            var refused = await Assert.ThrowsExceptionAsync<InvalidDataException>(() => Installer().InstallAsync("digest-swapped"));
+
+            StringAssert.Contains(refused.Message, "is not the one its metadata describes");
+            Assert.IsFalse(Directory.Exists(Path.Combine(localRoot, sha256)));
+            Assert.IsFalse(Directory.EnumerateDirectories(localRoot).Any(d => d.Contains(".extracting-")));
+        }
+
+        [TestMethod]
+        public async Task A_package_cannot_claim_a_folder_another_was_unpacked_into_by_borrowing_its_hash()
+        {
+            await Publish("claimed", Good, hash: "shared-hash");
+            var first = await Installer().InstallAsync("claimed");
+
+            await Publish("claimant", Swapped, hash: "shared-hash");
+            var sha256 = await StoredSha256("adapters/claimant");
+            await Publish("claimant", Swapped, hash: "shared-hash", sha256: sha256);
+            var second = await Installer().InstallAsync("claimant");
+
+            Assert.AreNotEqual(first.Directory, second.Directory);
+            Assert.AreEqual("something else", File.ReadAllText(second.LocalPath));
+        }
+
+        [TestMethod]
+        public async Task A_recorded_digest_that_is_not_one_is_refused_rather_than_read_as_none()
+        {
+            await Publish("digest-garbage", Good, hash: "etag-g", sha256: "none");
+
+            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => Installer().InstallAsync("digest-garbage"));
+        }
+
+        [TestMethod]
+        public async Task A_package_published_without_a_digest_installs_as_before()
+        {
+            await Publish("digest-absent", Good, hash: "etag-absent");
+
+            var installed = await Installer().InstallAsync("digest-absent");
+
+            Assert.IsNull(installed.Sha256);
+            Assert.AreEqual("etag-absent", Path.GetFileName(installed.Directory));
         }
 
         [TestMethod]
