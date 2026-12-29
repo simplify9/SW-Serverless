@@ -41,6 +41,10 @@ namespace SW.Serverless.SampleAdapter2
 
         public Task<object> TestStartupValue(string name) => Task.FromResult<object>(Runner.StartupValueOf(name));
 
+        /// <summary>What this process was started with under that name; "(unset)" when nothing.</summary>
+        public Task<object> TestEnvironment(string name) =>
+            Task.FromResult<object>(System.Environment.GetEnvironmentVariable(name) ?? "(unset)");
+
         public Task<object> TestString(string value)
         {
             return Task.FromResult((object)value);

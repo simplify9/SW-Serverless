@@ -165,6 +165,8 @@ namespace SW.Serverless
                 }
             };
             
+            Runtimes.AdapterEnvironment.Apply(process.StartInfo, runtimes.Options);
+
             process.OutputDataReceived += OutputDataReceived;
             process.ErrorDataReceived += ErrorDataReceived;
 

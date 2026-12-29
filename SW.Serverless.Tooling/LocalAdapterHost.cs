@@ -327,6 +327,10 @@ namespace SW.Serverless.Tooling
             if (launcher == null) return (null, $"no launcher for the '{runtime}' runtime");
 
             var startInfo = launcher.StartInfo(entryPath, new RuntimeLaunch { Arguments = new[] { AdapterSelfDescription.Flag } });
+            // Always, whatever the host chose for adapters it runs: describing happens while a
+            // package is being built, where the code is newest and least known, and an adapter
+            // answers --describe from its own declarations, not from the environment.
+            AdapterEnvironment.Minimal(startInfo, runtimes?.EnvironmentAllow);
             try
             {
                 using var process = Process.Start(startInfo)!;

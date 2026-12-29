@@ -133,9 +133,41 @@ Rules to know:
 | `PythonExecutable` | `"python3"` |
 | `NodeExecutable` | `"node"` |
 | `DotnetExecutable` | `"dotnet"` |
+| `Environment` | `Inherit` |
+| `EnvironmentAllow` | empty |
 
 Each is looked up on the `PATH` unless you give a full path. `DotnetExecutable` is used for .NET
 adapters on protocol 2; protocol 1 sessions always start `dotnet` from the `PATH`.
+
+### What an adapter process inherits
+
+An adapter process is started with a copy of the host's whole environment unless you say otherwise,
+and a host's environment usually holds its own settings: connection strings, keys, tokens. An
+adapter is given its values by the host through startup values and has no need of those. Set
+`Environment` to `Minimal` and an adapter is started with only what a process needs to run:
+
+```csharp
+services.AddAdapterRuntimes(o =>
+{
+    o.Environment = AdapterEnvironmentMode.Minimal;
+    o.EnvironmentAllow.Add("ORDERS_API_REGION");   // one more, by name
+    o.EnvironmentAllow.Add("OTEL_*");              // or a family
+});
+```
+
+What passes under `Minimal`: the path and library path, home and temp folders, user and host name,
+locale (`LANG`, `LC_*`) and time zone, the certificate and proxy variables outbound calls use
+(`SSL_CERT_FILE`, `SSL_CERT_DIR`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, ...), everything starting
+with `DOTNET_`, the variables this library sets for the adapter, and on Windows the system variables
+a process can't start without. `AdapterEnvironment.Passes(name)` answers for any one name.
+
+`Inherit` is the default because an adapter written against an earlier version may read a variable
+of the host's. Turn `Minimal` on where you can, and add what your adapters read to `EnvironmentAllow`.
+It applies to every adapter process the host starts, on both protocols. It does not apply to builds
+(`dotnet publish`, `pip`, `npm`).
+
+Asking an adapter to describe itself (`--describe`, and the expected-values probe the tools run on
+a build) always uses `Minimal`, whatever this is set to.
 
 ## Storage
 
