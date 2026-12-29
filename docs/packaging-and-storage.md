@@ -171,6 +171,14 @@ Unless you pass `--no-source`, the build copies the project's source into the pa
 published version can then read it, compare two versions, or rebuild it. Hosts never unpack
 `source/`.
 
+The source is copied aside before anything is built, so what is carried and hashed is what was
+collected, whatever a build step does to the project folder afterwards.
+
+A build asks the adapter to describe itself, which runs the adapter's code. It runs from a copy of
+the built package, so anything it writes beside itself is thrown away, and the build then checks the
+package folder and the finished zip, file by file, against what was built. A build whose package
+differs stops and names the files; no zip is left.
+
 Which files are carried:
 
 1. Everything in the project folder (and, for .NET, the folders of referenced projects),
