@@ -344,33 +344,59 @@ namespace SW.Serverless
         }
 
         /// <summary>
-        /// Where <paramref name="adapterRef"/>'s package is stored. A plain id is the current
-        /// package, as it always was. A pinned ref, <c>{id}/{version}</c>, is the version under the
-        /// versions prefix, or — for a version an older installer published — beside the current
-        /// package, where that installer put it.
+        /// Where <paramref name="adapterRef"/>'s package is stored, and the metadata stored with it.
+        /// A plain id is the current package, as it always was. A pinned ref, <c>{id}/{version}</c>,
+        /// is the version under the versions prefix, or — for a version an older installer
+        /// published — beside the current package, where that installer put it.
         /// </summary>
-        async Task<string> RemoteKeyOf(string adapterRef)
+        async Task<(string Key, Dictionary<string, string> Metadata)> LocateAsync(string adapterRef)
         {
             var root = options.AdapterRemotePath;
             var (adapterId, version) = AdapterCatalogPaths.Split(adapterRef);
-            if (version == null)
-            {
-                var current = AdapterCatalogPaths.Current(root, adapterRef);
-                if (await ExistsAsync(current)) return current;
 
-                // An adapter in a runtime older hosts can't run has no adapters/{id} — it is kept
-                // out of their sight on purpose — so its current version is the catalog's.
-                var entry = await new AdapterCatalogStore(cloudFilesService, root).GetAsync(adapterRef);
-                if (entry?.Current is { } currentVersion)
-                    return AdapterCatalogPaths.Version(root, adapterRef, currentVersion);
-                return current;
+            var key = version == null
+                ? AdapterCatalogPaths.Current(root, adapterRef)
+                : AdapterCatalogPaths.Version(root, adapterId, version);
+            if (await TryReadMetadataAsync(key) is { } found) return (key, found);
+
+            if (version != null)
+                key = AdapterCatalogPaths.LegacyVersion(root, adapterId, version);
+            // An adapter in a runtime older hosts can't run has no adapters/{id} — it is kept
+            // out of their sight on purpose — so its current version is the catalog's.
+            else if ((await new AdapterCatalogStore(cloudFilesService, root).GetAsync(adapterRef))?.Current is { } current)
+                key = AdapterCatalogPaths.Version(root, adapterRef, current);
+
+            // The last place it can be: missing here too, the store's own error says so.
+            return (key, IgnoringCase(await cloudFilesService.GetMetadataAsync(key)));
+        }
+
+        /// <summary>The metadata stored with the package at <paramref name="key"/>, or null when there is no package there.</summary>
+        /// <remarks>
+        /// Asked for first, and looked for in a listing only when that fails: a store finds one object
+        /// by its key at once, while a listing of a large bucket can take seconds, even for one exact
+        /// key. The listing is still what tells a missing package from a failed read, because what a
+        /// missing key throws differs by storage provider. A read that failed for any other reason is
+        /// thrown, never taken for a missing package, which would run another one in its place.
+        /// </remarks>
+        async Task<Dictionary<string, string>> TryReadMetadataAsync(string key)
+        {
+            Dictionary<string, string> metadata;
+            try
+            {
+                metadata = IgnoringCase(await cloudFilesService.GetMetadataAsync(key));
+            }
+            catch
+            {
+                if (!await ExistsAsync(key)) return null;
+                throw;
             }
 
-            var key = AdapterCatalogPaths.Version(root, adapterId, version);
-            if (await ExistsAsync(key))
-                return key;
-            return AdapterCatalogPaths.LegacyVersion(root, adapterId, version);
+            // A provider may also answer a missing key with empty metadata instead of throwing.
+            return metadata.ContainsKey("EntryAssembly") || await ExistsAsync(key) ? metadata : null;
         }
+
+        static Dictionary<string, string> IgnoringCase(IReadOnlyDictionary<string, string> metadata) =>
+            new(metadata, StringComparer.OrdinalIgnoreCase);
 
         async Task<bool> ExistsAsync(string key) =>
             (await cloudFilesService.ListAsync(key)).Any(f => string.Equals(f.Key, key, StringComparison.Ordinal));
@@ -385,9 +411,7 @@ namespace SW.Serverless
                     $"Adapter '{adapterId}' must be installed from cloud storage, but no " +
                     "ICloudFilesService is registered. Register one, or start it from a local path.");
 
-            var remotePath = await RemoteKeyOf(adapterId);
-            var raw = await cloudFilesService.GetMetadataAsync(remotePath);
-            var metadata = new Dictionary<string, string>(raw, StringComparer.OrdinalIgnoreCase);
+            var (remotePath, metadata) = await LocateAsync(adapterId);
 
             if (!metadata.TryGetValue("EntryAssembly", out var entryAssembly) ||
                 string.IsNullOrWhiteSpace(entryAssembly))

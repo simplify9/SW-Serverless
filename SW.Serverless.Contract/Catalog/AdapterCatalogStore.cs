@@ -27,14 +27,25 @@ namespace SW.Serverless.Contract.Catalog
         {
             var key = AdapterCatalogPaths.Catalog(root, adapterId);
 
-            // Listed first rather than opened and caught: what a missing key throws differs by
-            // storage provider, and a listing answers the same way on all of them.
-            var exists = (await files.ListAsync(key)).Any(f => string.Equals(f.Key, key, StringComparison.Ordinal));
-            if (!exists) return null;
+            string json;
+            try
+            {
+                using var stream = await files.OpenReadAsync(key);
+                using var reader = new StreamReader(stream);
+                json = await reader.ReadToEndAsync();
+            }
+            catch
+            {
+                // Listed only now, to tell an adapter without an entry from an entry that couldn't be
+                // read: what a missing key throws differs by storage provider, and a listing answers
+                // the same way on all of them. Listing first would cost every read a search of the
+                // bucket, which takes seconds on a large one.
+                var exists = (await files.ListAsync(key)).Any(f => string.Equals(f.Key, key, StringComparison.Ordinal));
+                if (!exists) return null;
+                throw;
+            }
 
-            using var stream = await files.OpenReadAsync(key);
-            using var reader = new StreamReader(stream);
-            return AdapterCatalogEntry.Parse(await reader.ReadToEndAsync());
+            return AdapterCatalogEntry.Parse(json);
         }
 
         /// <summary>Every adapter with a catalog entry. An entry that cannot be read is skipped, not fatal.</summary>
