@@ -302,6 +302,12 @@ promote, which create one from the packages and their metadata.
 | `greeter` | `adapters/greeter`; if there is none (Python, Node, `exec`), the catalog's `current` version at `adapters-versions/greeter/{current}` |
 | `greeter/1.4.0` | `adapters-versions/greeter/1.4.0`; if there is none, `adapters/greeter/1.4.0` |
 
+The host asks for each of these objects by its key. Only when that fails does it list the key, to
+tell a missing package, for which it goes on to the next place, from one it could not read, which is
+an error. A package found in the first place therefore costs no listing, which on a bucket with many
+objects can take seconds even for one exact key. `AdapterCatalogStore.GetAsync` reads a catalog entry
+the same way.
+
 It then unpacks the package (without `source/`) and checks its manifest, as described in
 [Hosting adapters](hosting.md#how-installation-works).
 
